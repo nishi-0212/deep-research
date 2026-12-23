@@ -1,18 +1,42 @@
 # 🔎 Deep Research: Question to Cited Research Report
 
-[![Python](https://img.shields.io/badge/Python-3.10+-blue?logo=python)](https://python.org) [![FastAPI](https://img.shields.io/badge/FastAPI-Backend-009688?logo=fastapi)](https://fastapi.tiangolo.com) [![Groq](https://img.shields.io/badge/Groq-LLM%20API-orange)](https://groq.com)
+![Python](https://img.shields.io/badge/Python-blue?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=white)
+![Groq](https://img.shields.io/badge/Groq-f55036)
 
 A proof of concept for a Workmate feature that turns a complex business question into a structured research report. Instead of answering from a single search, it plans the research, searches several connected sources, cross-references the evidence, and writes a report where every claim links back to its source. It only searches data the signed-in user is allowed to access.
 
-![screenshot](docs/screenshot.png)
-
 ---
 
-## 🔍 The Problem
+## 📌 Overview
 
 Asking "why did our Q3 pipeline slow down?" is not a lookup. The answer is spread across Slack threads, customer calls, and internal documents, and a single semantic search returns fragments without connecting them. General-purpose LLMs also fill gaps with plausible but unsupported explanations, and a research tool that leaks restricted content is worse than none.
 
 This project investigates in multiple steps, separates evidence from inference, drops any claim that has no supporting source, and applies per-user permissions inside the search itself.
+
+---
+
+## ✨ Features
+
+- **Dynamic question decomposition**: research areas and search queries are generated per question, not hardcoded
+- **Multi-source search**: Slack, Documents, and Meetings today, with a connector interface for GitHub, CRM, Jira, and Gmail
+- **Cross-source analysis**: patterns and causes combine evidence from different sources
+- **Evidence vs inference**: findings are labelled `Evidence` or `Inference`, and causes are always shown as inferences
+- **No unsupported claims**: any finding, pattern, cause, or recommendation without valid evidence ids is removed in code
+- **Honest confidence**: causes backed by a single source are capped at 0.5 in code
+- **Explicit no-answer**: if the evidence does not relate to the question, the report says so instead of stretching
+- **Permission-aware search**: the user is passed into every connector call, so blocked content never reaches the LLM
+- **Live progress**: each research step and the current search are shown, not a spinner
+- **Clickable citations**: click a source number to open the original snippet and its reference
+- **Research history**: reopen any past report
+- **Safe rendering**: model output is escaped before it is inserted into the page
+
+---
+
+## 📸 Screenshots
+
+![screenshot](docs/screenshot.png)
 
 ---
 
@@ -62,22 +86,39 @@ Research Question
 
 All stages read and write one `Research` object, so the API and UI only need to read that object.
 
+### Trust Model
+
+| Rule                        | How it is enforced                                                              |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| No unsupported claims       | Items without valid evidence ids are dropped in `analyzer.py`                   |
+| Evidence vs inference       | Findings carry `kind`, and causes are always labelled as inferences             |
+| Honest confidence           | Single-source causes are capped at 0.5 in code                                  |
+| No guessing on missing data | The analyzer can return `answerable: false`, and the report states no evidence  |
+| Counts are not LLM-written  | Stats are computed in code                                                      |
+| Permissions                 | `user` is passed into every `connector.search`, filtering happens before the LLM |
+| Report ownership            | Research objects are readable only by their owner (404 otherwise)               |
+
 ---
 
-## ✨ Features
+## 💡 Example
 
-- **Dynamic question decomposition**: research areas and search queries are generated per question, not hardcoded
-- **Multi-source search**: Slack, Documents, and Meetings today, with a connector interface for GitHub, CRM, Jira, and Gmail
-- **Cross-source analysis**: patterns and causes combine evidence from different sources
-- **Evidence vs inference**: findings are labelled `Evidence` or `Inference`, and causes are always shown as inferences
-- **No unsupported claims**: any finding, pattern, cause, or recommendation without valid evidence ids is removed in code
-- **Honest confidence**: causes backed by a single source are capped at 0.5 in code
-- **Explicit no-answer**: if the evidence does not relate to the question, the report says so instead of stretching
-- **Permission-aware search**: the user is passed into every connector call, so blocked content never reaches the LLM
-- **Live progress**: each research step and the current search are shown, not a spinner
-- **Clickable citations**: click a source number to open the original snippet and its reference
-- **Research history**: reopen any past report
-- **Safe rendering**: model output is escaped before it is inserted into the page
+**Question:**
+
+```
+Why did our Q3 sales pipeline slow down?
+```
+
+**Output (abridged):**
+
+| Potential cause                          | Sources             | Confidence |
+| ---------------------------------------- | ------------------- | ---------- |
+| Reduced sales capacity                   | Slack, Docs, Meetings | 0.80     |
+| Competitive pricing pressure             | Slack, Meetings     | 0.70       |
+| Onboarding delays from process changes   | Docs, Slack, Meetings | 0.60     |
+
+**Evidence (finding):** Average onboarding time rose from 21 to 38 days after the August process change. Source: Documents, `q3-customer-analysis`, page 14.
+
+**Inference (cause):** Longer onboarding likely slowed the enterprise pipeline. Each cause lists the evidence ids it rests on, and clicking one opens the original snippet.
 
 ---
 
@@ -137,25 +178,24 @@ To see permissions working, pick `intern` in the top-left dropdown and run the s
 
 ---
 
-## 💡 Example
+## ⚙️ Configuration
 
-**Question:**
+`requirements.txt`:
 
 ```
-Why did our Q3 sales pipeline slow down?
+fastapi
+uvicorn
+pydantic
+groq
+python-dotenv
 ```
 
-**Output (abridged):**
+| Variable       | Required | Description                                      |
+| -------------- | -------- | ------------------------------------------------ |
+| `GROQ_API_KEY` | Yes      | Groq API key                                     |
+| `GROQ_MODEL`   | No       | Groq model ID, defaults to `openai/gpt-oss-120b` |
 
-| Potential cause                          | Sources             | Confidence |
-| ---------------------------------------- | ------------------- | ---------- |
-| Reduced sales capacity                   | Slack, Docs, Meetings | 0.80     |
-| Competitive pricing pressure             | Slack, Meetings     | 0.70       |
-| Onboarding delays from process changes   | Docs, Slack, Meetings | 0.60     |
-
-**Evidence (finding):** Average onboarding time rose from 21 to 38 days after the August process change. Source: Documents, `q3-customer-analysis`, page 14.
-
-**Inference (cause):** Longer onboarding likely slowed the enterprise pipeline. Each cause lists the evidence ids it rests on, and clicking one opens the original snippet.
+Adding a connector: subclass `Connector`, implement `search(query, user)`, and register it in `REGISTRY`. Nothing else changes.
 
 ---
 
@@ -184,52 +224,6 @@ Step      name, status (pending | running | done), detail
 
 ---
 
-## 🛡️ Trust Model
-
-| Rule                        | How it is enforced                                                              |
-| --------------------------- | ------------------------------------------------------------------------------- |
-| No unsupported claims       | Items without valid evidence ids are dropped in `analyzer.py`                   |
-| Evidence vs inference       | Findings carry `kind`, and causes are always labelled as inferences             |
-| Honest confidence           | Single-source causes are capped at 0.5 in code                                  |
-| No guessing on missing data | The analyzer can return `answerable: false`, and the report states no evidence  |
-| Counts are not LLM-written  | Stats are computed in code                                                      |
-| Permissions                 | `user` is passed into every `connector.search`, filtering happens before the LLM |
-| Report ownership            | Research objects are readable only by their owner (404 otherwise)               |
-
----
-
-## ⚙️ Tech Stack
-
-| Component      | Tool                          |
-| -------------- | ----------------------------- |
-| Frontend       | HTML, CSS, vanilla JavaScript |
-| Backend        | FastAPI, Pydantic, Uvicorn    |
-| LLM inference  | Groq API (GPT-OSS, JSON mode) |
-| Data (POC)     | In-memory store, mock sources |
-
----
-
-## 📦 Installation
-
-`requirements.txt`:
-
-```
-fastapi
-uvicorn
-pydantic
-groq
-python-dotenv
-```
-
-| Variable       | Required | Description                                      |
-| -------------- | -------- | ------------------------------------------------ |
-| `GROQ_API_KEY` | Yes      | Groq API key                                     |
-| `GROQ_MODEL`   | No       | Groq model ID, defaults to `openai/gpt-oss-120b` |
-
-Adding a connector: subclass `Connector`, implement `search(query, user)`, and register it in `REGISTRY`. Nothing else changes.
-
----
-
 ## ✅ Testing
 
 ```
@@ -252,6 +246,33 @@ Per case it checks that sources were searched, evidence was found, findings were
 
 ---
 
+## 🔧 Tech Stack
+
+### 🧩 Languages
+![Python](https://img.shields.io/badge/Python-blue?logo=python&logoColor=white)
+![JavaScript](https://img.shields.io/badge/JavaScript-F7DF1E?logo=javascript&logoColor=white)
+
+### ⚙️ Backend
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![Uvicorn](https://img.shields.io/badge/Uvicorn-499848)
+![Pydantic](https://img.shields.io/badge/Pydantic-E92063?logo=pydantic&logoColor=white)
+
+### 🎨 Frontend
+![HTML5](https://img.shields.io/badge/HTML5-E34F26?logo=html5&logoColor=white)
+![CSS3](https://img.shields.io/badge/CSS3-1572B6)
+
+### 🧠 AI & LLMs
+![Groq](https://img.shields.io/badge/Groq-f55036)
+
+| Component      | Tool                          |
+| -------------- | ----------------------------- |
+| Frontend       | HTML, CSS, vanilla JavaScript |
+| Backend        | FastAPI, Pydantic, Uvicorn    |
+| LLM inference  | Groq API (GPT-OSS, JSON mode) |
+| Data (POC)     | In-memory store, mock sources |
+
+---
+
 ## ⚠️ Limitations
 
 - Connectors search a small seed dataset by keyword stem, which returns weak matches. A real semantic search is needed.
@@ -263,7 +284,9 @@ Per case it checks that sources were searched, evidence was found, findings were
 - In-memory history, background tasks instead of a job queue, polling instead of SSE, header-based demo auth, and no LLM retry handling.
 - Source links are Workmate references, not real deep links.
 
-## 🛣️ Roadmap
+---
+
+## 🗺️ Roadmap
 
 - Plug into Workmate search/RAG and the existing RBAC layer, then add GitHub, Jira, CRM, and Gmail connectors
 - Iterative loop that detects gaps and contradictions, then searches again
